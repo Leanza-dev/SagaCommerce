@@ -13,3 +13,12 @@ spring:
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
         spring.json.trusted.packages: "*"
+  datasource:
+    url: jdbc:postgresql://localhost:5432/sagadb
+    username: saga
+    password: saga
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false

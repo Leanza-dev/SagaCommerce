@@ -20,9 +20,9 @@ public class IdempotencyService {
     }
 
     /**
-     * Tenta salvar a idempotency key de forma atomica em uma nova transacao.
-     * Retorna true se for um evento novo.
-     * Retorna false se o banco rejeitar por Constraint Violation (mensagem duplicada).
+     * Attempts to save the idempotency key atomically in a new transaction.
+     * Returns true if it is a new event.
+     * Returns false if the database rejects it due to Constraint Violation (duplicate message).
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean checkAndSave(String messageId) {

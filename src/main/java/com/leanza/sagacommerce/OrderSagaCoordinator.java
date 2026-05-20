@@ -78,7 +78,7 @@ public class OrderSagaCoordinator {
         // The current transaction is only to guarantee idempotent checkAndSave.
         // We decouple Kafka network I/O to run ONLY if the database commit is successful.
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-            new org.springframework.transaction.support.TransactionSynchronizationAdapter() {
+            new org.springframework.transaction.support.TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
                     try {

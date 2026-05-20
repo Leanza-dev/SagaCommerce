@@ -50,7 +50,7 @@ public class OrderSagaCoordinatorTest {
     void setUp() {
         repository.deleteAll();
 
-        // Configura um consumidor temporario para ler o topico de estorno (payment-refund)
+        // Configure a temporary consumer to read the refund topic (payment-refund)
         Map<String, Object> consumerProps = KafkaTestUtils.consumerProps("test-group", "true", embeddedKafkaBroker);
         DefaultKafkaConsumerFactory<String, OrderEvent> cf = new DefaultKafkaConsumerFactory<>(consumerProps);
         
@@ -77,20 +77,20 @@ public class OrderSagaCoordinatorTest {
         UUID eventId = UUID.randomUUID();
         OrderEvent failedEvent = new OrderEvent(eventId, orderId, UUID.randomUUID(), BigDecimal.TEN, "INVENTORY_FAILED");
 
-        // Act - Simulamos o Kafka entregando a mesmíssima mensagem 3 vezes (Duplicate Delivery / Retry Storm)
+        // Act - We simulate Kafka delivering the exact same message 3 times (Duplicate Delivery / Retry Storm)
         coordinator.handleInventoryFailed(failedEvent);
         coordinator.handleInventoryFailed(failedEvent);
         coordinator.handleInventoryFailed(failedEvent);
 
-        // Assert - Apenas 1 registro de Idempotência deve existir
+        // Assert - Only 1 Idempotency record should exist
         assertThat(repository.count()).isEqualTo(1);
         
-        // Assert - Apenas 1 mensagem de estorno (payment-refund) deve ter sido publicada
+        // Assert - Only 1 refund message (payment-refund) should have been published
         ConsumerRecord<String, OrderEvent> firstRefund = records.poll(3, TimeUnit.SECONDS);
         assertThat(firstRefund).isNotNull();
         assertThat(firstRefund.value().orderId()).isEqualTo(orderId);
 
-        // Nao deve haver uma segunda mensagem no topico
+        // There should not be a second message on the topic
         ConsumerRecord<String, OrderEvent> secondRefund = records.poll(1, TimeUnit.SECONDS);
         assertThat(secondRefund).isNull();
     }

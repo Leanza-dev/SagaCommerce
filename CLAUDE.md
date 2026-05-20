@@ -1,32 +1,32 @@
 # CLAUDE.md - SagaCommerce AI Guide
 
-Este documento estabelece as diretrizes de governança, arquitetura e desenvolvimento para qualquer agente de IA operando no repositório **SagaCommerce**. Como Tech Lead deste projeto, exijo conformidade absoluta com as regras abaixo.
+This document establishes the governance, architectural, and developmental guidelines for any AI agent operating within the **SagaCommerce** repository. As the Tech Lead of this project, absolute compliance with the rules below is mandatory.
 
 ---
 
-## 🏗️ Diretrizes de Arquitetura (Java, Spring & Kafka)
+## 🏗️ Architectural Guidelines (Java, Spring & Kafka)
 
-O **SagaCommerce** é um ecossistema transacional distribuído estruturado em microsserviços usando Java, Spring Boot, Spring Cloud e Apache Kafka aplicando o padrão transacional distribuído SAGA Coreografado.
+**SagaCommerce** is a distributed transactional ecosystem structured in microservices using Java, Spring Boot, Spring Cloud, and Apache Kafka, applying the Choreographed SAGA distributed transactional pattern.
 
-*   **Comunicação Orientada a Eventos:** Uso de tópicos no Apache Kafka para coordenação de estado e transações compensatórias.
-*   **Idempotência Rígida:** Mecanismos robustos para garantir que mensagens Kafka duplicadas não causem efeitos colaterais nos bancos de dados de Produção.
-*   **Persistence Layer:** Spring Data JPA / Hibernate configurado de forma eficiente para transações curtas.
-
----
-
-## 🚫 Regras Inquebráveis (Guardrails)
-
-1.  **I/O Bloqueante Proibido em Transações:** Nenhuma operação de rede bloqueante externa (chamadas HTTP externas REST/gRPC) pode ser feita de dentro do contexto de uma transação ativa do Spring (`@Transactional`).
-2.  **Tratamento de Idempotência Obrigatório:** Consumidores do Kafka devem validar e persistir o identificador de idempotência de forma atômica no banco de dados antes de processar qualquer lógica de negócio.
-3.  **Proibição de Threads Manual sem Lifecycle:** Não instancie `Thread` ou use executores genéricos de forma desgovernada. Utilize os pools gerenciados pelo Spring (`ThreadPoolTaskExecutor`) ou componentes assíncronos oficiais.
-4.  **Resiliência Baseada em Fallbacks:** Todas as integrações com Kafka devem ter políticas de retentativa (`RetryTemplate` ou tópicos DLT) configuradas para garantir que nenhuma transação distribuída falhe silenciosamente.
+*   **Event-Driven Communication:** Use of Apache Kafka topics for state coordination and compensating transactions.
+*   **Strict Idempotency:** Robust mechanisms to ensure that duplicate Kafka messages do not cause side effects in Production databases.
+*   **Persistence Layer:** Spring Data JPA / Hibernate configured efficiently for short transactions.
 
 ---
 
-## 🛠️ Comandos Frequentes
+## 🚫 Unbreakable Rules (Guardrails)
 
-*   **Compilar & Instalar:** `mvn clean install`
-*   **Compilar Sem Testes:** `mvn clean package -DskipTests`
-*   **Executar Testes:** `mvn test`
-*   **Executar Projetos Spring:** `mvn spring-boot:run` em cada diretório de microsserviço.
-*   **Linter/Formatação:** `mvn spotless:apply` (se configurado) ou verificação básica de estilos do Java.
+1.  **No Blocking I/O in Transactions:** No external blocking network operations (REST/gRPC external HTTP calls) may be made from within the context of an active Spring transaction (`@Transactional`).
+2.  **Mandatory Idempotency Handling:** Kafka consumers must validate and persist the idempotency identifier atomically in the database before processing any business logic.
+3.  **No Manual Threads without Lifecycle:** Do not instantiate `Thread` or use generic executors recklessly. Use Spring-managed pools (`ThreadPoolTaskExecutor`) or official asynchronous components.
+4.  **Fallback-Based Resilience:** All Kafka integrations must have retry policies (`RetryTemplate` or DLT topics) configured to ensure that no distributed transaction fails silently.
+
+---
+
+## 🛠️ Frequent Commands
+
+*   **Compile & Install:** `mvn clean install`
+*   **Compile Without Tests:** `mvn clean package -DskipTests`
+*   **Run Tests:** `mvn test`
+*   **Run Spring Projects:** `mvn spring-boot:run` in each microservice directory.
+*   **Linter/Formatting:** `mvn spotless:apply` (if configured) or basic Java style checks.

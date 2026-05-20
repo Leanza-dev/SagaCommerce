@@ -26,7 +26,7 @@ public class OrderSagaCoordinator {
 
     public void startOrderSaga(OrderEvent event) {
         logger.info("Starting Saga for Order: {}", event.orderId());
-        // Envia de forma assíncrona, e não trava
+        // Sends asynchronously, without blocking
         kafkaTemplate.send(KafkaConfig.TOPIC_ORDER_CREATED, event.orderId().toString(), event)
             .whenComplete((result, ex) -> {
                 if (ex != null) {
@@ -75,8 +75,8 @@ public class OrderSagaCoordinator {
 
     private void compensatePayment(OrderEvent event) {
         logger.info("COMPENSATION: Preparing refund command for Order: {} (Reversing Payment)", event.orderId());
-        // A transação atual é apenas para garantir o checkAndSave idempotente. 
-        // Desacoplamos o I/O de rede do Kafka para rodar APENAS se o commit no banco ocorrer com sucesso.
+        // The current transaction is only to guarantee idempotent checkAndSave.
+        // We decouple Kafka network I/O to run ONLY if the database commit is successful.
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
             new org.springframework.transaction.support.TransactionSynchronizationAdapter() {
                 @Override

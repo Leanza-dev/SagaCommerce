@@ -26,12 +26,13 @@ public class OrderSagaCoordinator {
 
     public void startOrderSaga(OrderEvent event) {
         logger.info("Starting Saga for Order: {}", event.orderId());
-        try {
-            kafkaTemplate.send(KafkaConfig.TOPIC_ORDER_CREATED, event.orderId().toString(), event).get();
-        } catch (Exception e) {
-            logger.error("Failed to start saga", e);
-            throw new RuntimeException("Kafka send failed", e);
-        }
+        // Envia de forma assíncrona, e não trava
+        kafkaTemplate.send(KafkaConfig.TOPIC_ORDER_CREATED, event.orderId().toString(), event)
+            .whenComplete((result, ex) -> {
+                if (ex != null) {
+                    logger.error("Failed to start saga for order: " + event.orderId(), ex);
+                }
+            });
     }
 
     @KafkaListener(topics = KafkaConfig.TOPIC_PAYMENT_PROCESSED)
@@ -73,13 +74,26 @@ public class OrderSagaCoordinator {
     }
 
     private void compensatePayment(OrderEvent event) {
-        logger.info("COMPENSATION: Publishing refund command for Order: {} (Reversing Payment)", event.orderId());
-        try {
-            // Síncrono (.get()) garante rollback da transação (Inbox) caso o broker caia neste milissegundo.
-            kafkaTemplate.send(KafkaConfig.TOPIC_PAYMENT_REFUND, event.orderId().toString(), event).get();
-        } catch (Exception e) {
-            logger.error("Failed to emit compensation for Order: {}", event.orderId(), e);
-            throw new RuntimeException("Compensation dispatch failed. Transaction rolled back.", e);
-        }
+        logger.info("COMPENSATION: Preparing refund command for Order: {} (Reversing Payment)", event.orderId());
+        // A transação atual é apenas para garantir o checkAndSave idempotente. 
+        // Desacoplamos o I/O de rede do Kafka para rodar APENAS se o commit no banco ocorrer com sucesso.
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+            new org.springframework.transaction.support.TransactionSynchronizationAdapter() {
+                @Override
+                public void afterCommit() {
+                    try {
+                        logger.info("Transaction committed. Dispatching Kafka message async...");
+                        kafkaTemplate.send(KafkaConfig.TOPIC_PAYMENT_REFUND, event.orderId().toString(), event)
+                            .whenComplete((res, ex) -> {
+                                if (ex != null) {
+                                    logger.error("Failed to emit compensation for Order: " + event.orderId() + " after commit", ex);
+                                }
+                            });
+                    } catch (Exception e) {
+                        logger.error("Failed to execute async Kafka publish after commit", e);
+                    }
+                }
+            }
+        );
     }
 }

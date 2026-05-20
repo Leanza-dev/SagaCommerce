@@ -1,6 +1,8 @@
 # SagaCommerce 🛒
 
-> 🇺🇸 English | [🇧🇷 Português](./README.pt-BR.md)
+📚 **Deep Dive Technical Resources:**
+*   [**System Architecture Blueprint (ARCHITECTURE.md)**](./ARCHITECTURE.md) — Distributed transactional SAGA orchestration, Kafka event structures, network resilience models.
+*   [**Governança & Manual da IA (CLAUDE.md)**](./CLAUDE.md) — Regras corporativas, guardrails de transações Java/Spring e governança de IA.
 
 **An advanced architectural case study in distributed transactions — implementing the Saga Orchestration pattern in Java/Spring to explore eventual consistency, atomic state transitions, and failure compensation without two-phase commit.**
 

@@ -9,6 +9,9 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.leanza.sagacommerce.model.OutboxEvent;
+import com.leanza.sagacommerce.repository.OutboxRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 @SuppressWarnings("null")
@@ -16,23 +19,32 @@ public class OrderSagaCoordinator {
     
     private static final Logger logger = LoggerFactory.getLogger(OrderSagaCoordinator.class);
 
-    private final KafkaTemplate<String, OrderEvent> kafkaTemplate;
+    private final OutboxRepository outboxRepository;
+    private final ObjectMapper objectMapper;
     private final IdempotencyService idempotencyService;
 
-    public OrderSagaCoordinator(KafkaTemplate<String, OrderEvent> kafkaTemplate, IdempotencyService idempotencyService) {
-        this.kafkaTemplate = kafkaTemplate;
+    public OrderSagaCoordinator(OutboxRepository outboxRepository, ObjectMapper objectMapper, IdempotencyService idempotencyService) {
+        this.outboxRepository = outboxRepository;
+        this.objectMapper = objectMapper;
         this.idempotencyService = idempotencyService;
     }
 
+    @Transactional
     public void startOrderSaga(OrderEvent event) {
-        logger.info("Starting Saga for Order: {}", event.orderId());
-        // Sends asynchronously, without blocking
-        kafkaTemplate.send(KafkaConfig.TOPIC_ORDER_CREATED, event.orderId().toString(), event)
-            .whenComplete((result, ex) -> {
-                if (ex != null) {
-                    logger.error("Failed to start saga for order: " + event.orderId(), ex);
-                }
-            });
+        logger.info("Starting Saga for Order (Outbox): {}", event.orderId());
+        try {
+            String payload = objectMapper.writeValueAsString(event);
+            OutboxEvent outboxEvent = new OutboxEvent(
+                KafkaConfig.TOPIC_ORDER_CREATED,
+                event.orderId().toString(),
+                payload
+            );
+            outboxRepository.save(outboxEvent);
+            logger.info("Outbox event saved for Order: {}", event.orderId());
+        } catch (Exception e) {
+            logger.error("Failed to serialize and save saga outbox event for order: " + event.orderId(), e);
+            throw new RuntimeException("Outbox serialization failed", e);
+        }
     }
 
     @KafkaListener(topics = KafkaConfig.TOPIC_PAYMENT_PROCESSED)
@@ -74,26 +86,19 @@ public class OrderSagaCoordinator {
     }
 
     private void compensatePayment(OrderEvent event) {
-        logger.info("COMPENSATION: Preparing refund command for Order: {} (Reversing Payment)", event.orderId());
-        // The current transaction is only to guarantee idempotent checkAndSave.
-        // We decouple Kafka network I/O to run ONLY if the database commit is successful.
-        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-            new org.springframework.transaction.support.TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    try {
-                        logger.info("Transaction committed. Dispatching Kafka message async...");
-                        kafkaTemplate.send(KafkaConfig.TOPIC_PAYMENT_REFUND, event.orderId().toString(), event)
-                            .whenComplete((res, ex) -> {
-                                if (ex != null) {
-                                    logger.error("Failed to emit compensation for Order: " + event.orderId() + " after commit", ex);
-                                }
-                            });
-                    } catch (Exception e) {
-                        logger.error("Failed to execute async Kafka publish after commit", e);
-                    }
-                }
-            }
-        );
+        logger.info("COMPENSATION: Preparing refund command for Order: {} (Reversing Payment via Outbox)", event.orderId());
+        try {
+            String payload = objectMapper.writeValueAsString(event);
+            OutboxEvent outboxEvent = new OutboxEvent(
+                KafkaConfig.TOPIC_PAYMENT_REFUND,
+                event.orderId().toString(),
+                payload
+            );
+            outboxRepository.save(outboxEvent);
+            logger.info("Compensation Outbox event saved for Order: {}", event.orderId());
+        } catch (Exception e) {
+            logger.error("Failed to serialize and save compensation outbox event for order: " + event.orderId(), e);
+            throw new RuntimeException("Outbox serialization failed for compensation", e);
+        }
     }
 }

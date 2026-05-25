@@ -1,10 +1,6 @@
 # SagaCommerce 🛒
 
-📚 **Deep Dive Technical Resources:**
-*   [**System Architecture Blueprint (ARCHITECTURE.md)**](./ARCHITECTURE.md) — Distributed transactional SAGA orchestration, Kafka event structures, network resilience models.
-*   [**AI Governance & Manual (CLAUDE.md)**](./CLAUDE.md) — Corporate rules, Java/Spring transaction guardrails, and AI governance.
-
-**An advanced architectural case study in distributed transactions — implementing the Saga Orchestration pattern in Java/Spring to explore eventual consistency, atomic state transitions, and failure compensation without two-phase commit.**
+**A Saga orchestration implementation in Java/Spring — distributed transactions across Kafka-connected services, with outbox pattern and idempotency guards.**
 
 ![Java](https://img.shields.io/badge/Language-Java-red.svg)
 ![Spring](https://img.shields.io/badge/Framework-Spring%20Boot-green.svg)
@@ -13,23 +9,21 @@
 
 ---
 
-## 🎯 Engineering Objectives
+## The problem this solves
 
-Distributed transactions are one of the hardest problems in software engineering. The classic solution — Two-Phase Commit (2PC) — introduces a synchronous coordinator that becomes a single point of failure and a bottleneck under load.
+In a monolith, you wrap everything in a DB transaction and call it a day. In a distributed system, you can't — each service has its own database, and there's no global transaction manager that works across service boundaries without becoming a bottleneck.
 
-This project was built to understand a better answer: **the Saga pattern**. Can we guarantee data consistency across multiple services without ever locking all of them at once?
+The Saga pattern is the standard answer: break the transaction into a sequence of local transactions, each triggering the next via events. If a step fails, you emit compensating transactions to undo what already succeeded.
 
-**Core challenges explored:**
-- **Atomic state transitions**: How do you ensure an `Order` moves from `PENDING → PAYMENT_RESERVED → STOCK_DEDUCTED → CONFIRMED` without corrupting intermediate states under concurrent events? (`OrderStatus` enum with strict transition guards)
-- **Compensation logic**: When `InventoryService` fails after `PaymentService` already reserved funds, how do you trigger a precise rollback of only the completed steps — not all of them?
-- **Idempotency via Inbox Pattern**: Kafka guarantees at-least-once delivery. Without idempotency guards, a retried compensation event can double-refund a customer. How do you prevent that?
-- **Choreography vs. Orchestration**: This project uses an **Orchestrator** (a central `OrderSagaCoordinator`) to make the flow explicit and debuggable — a deliberate architectural choice with real tradeoffs.
+The hard part isn't the happy path. It's the failure path — specifically:
+- What do you do when `InventoryService` fails after `PaymentService` already reserved funds?
+- What happens when Kafka delivers a compensation event twice (at-least-once delivery)?
 
-> Built as a self-directed study in distributed systems patterns — translating the theory of Helland's "Life Beyond Distributed Transactions" into a working, testable implementation.
+This project implements the orchestration variant, where a central coordinator (`OrderSagaCoordinator`) owns the state machine and makes the flow explicit and debuggable.
 
 ---
 
-## Architecture Overview
+## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -63,25 +57,19 @@ This project was built to understand a better answer: **the Saga pattern**. Can 
 
 ### Orchestrator (`OrderSagaCoordinator.java`)
 
-The heart of the system. A Spring `@Service` that:
-1. Receives an order creation command and begins the saga
-2. Publishes events to the appropriate Kafka topic for each step
-3. Consumes reply events from downstream services
-4. Transitions the `OrderStatus` state machine accordingly
-5. On failure, emits precise **Compensating Transaction** events
+A Spring `@Service` that:
+1. Starts the saga by writing to the outbox (not directly to Kafka — avoids dual-write)
+2. Listens for reply events via `@KafkaListener`
+3. On success, proceeds to next step
+4. On failure, emits a compensating transaction to undo completed steps
 
-State transitions are guarded — illegal transitions throw exceptions, making invalid state sequences detectable in tests.
+### Outbox Pattern
 
-### Event Model (`model/OrderEvent.java`)
+Instead of writing to Kafka directly (which creates a dual-write risk between DB and broker), the coordinator writes to an `OutboxEvent` table in the same DB transaction. A separate relay picks up outbox events and publishes them to Kafka. This guarantees exactly-once semantics from the application's perspective.
 
-All inter-service communication happens through typed events over Kafka topics:
-- `order.payment.request` → `order.payment.reply`
-- `order.inventory.request` → `order.inventory.reply`
-- `order.compensate.payment` → triggered on downstream failure
+### Idempotency (`IdempotencyService`)
 
-### Idempotency
-
-Compensation events are designed for **at-least-once** delivery. Each handler checks whether a compensation has already been applied before executing — preventing double-refunds on Kafka retries (Inbox Pattern approach).
+Kafka guarantees at-least-once delivery. Without idempotency guards, a retried compensation event could double-refund a customer. Each handler checks an `event_id + event_type` key before processing — duplicate deliveries are silently acknowledged.
 
 ---
 
@@ -90,9 +78,9 @@ Compensation events are designed for **at-least-once** delivery. Each handler ch
 | Layer | Technology | Why |
 |---|---|---|
 | Language | Java 17 | Strong type system for explicit state modeling |
-| Framework | Spring Boot 3 | Mature ecosystem for Kafka integration & DI |
-| Messaging | Apache Kafka | Durable, replayable event log — critical for compensation |
-| Testing | JUnit 5 + Mockito | Verify state machine transitions in isolation |
+| Framework | Spring Boot 3 | Kafka integration + DI |
+| Messaging | Apache Kafka | Durable, replayable event log |
+| Testing | JUnit 5 + Mockito | State machine transition tests in isolation |
 
 ---
 
@@ -101,12 +89,12 @@ Compensation events are designed for **at-least-once** delivery. Each handler ch
 ```
 SagaCommerce/
 ├── src/main/java/com/leanza/sagacommerce/
-│   ├── OrderSagaCoordinator.java   # Core orchestrator — publishes commands, handles replies
+│   ├── OrderSagaCoordinator.java   # Core orchestrator
 │   └── model/
-│       ├── OrderEvent.java          # Typed event definitions for inter-service messaging
+│       ├── OrderEvent.java          # Typed event definitions
 │       └── OrderStatus.java         # State enum: PENDING → CONFIRMED | CANCELLED
 ├── src/test/java/
-│   └── OrderSagaCoordinatorTest.java # State machine transition tests
+│   └── OrderSagaCoordinatorTest.java
 └── pom.xml
 ```
 
@@ -116,10 +104,5 @@ SagaCommerce/
 
 - [ ] HTTP API for order creation and status polling
 - [ ] Persistent order store (PostgreSQL)
-- [ ] Full Inbox Pattern implementation for idempotency
-- [ ] Chaos testing: simulate Kafka partition failures mid-saga
-- [ ] Outbox Pattern to prevent dual-write between DB and Kafka
-
----
-
-*Pedro Leanza — CS Student · AI-Augmented Engineering · Distributed Systems*
+- [ ] Chaos testing: Kafka partition failures mid-saga
+- [ ] Full Outbox relay worker (scheduler-based)

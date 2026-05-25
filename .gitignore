@@ -17,3 +17,6 @@ Thumbs.db
 # Application properties with secrets
 application-prod.properties
 application-secrets.yml
+
+CLAUDE.md
+ARCHITECTURE_EN.md

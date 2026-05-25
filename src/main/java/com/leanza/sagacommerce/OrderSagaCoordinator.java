@@ -14,7 +14,6 @@ import com.leanza.sagacommerce.repository.OutboxRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
-@SuppressWarnings("null")
 public class OrderSagaCoordinator {
     
     private static final Logger logger = LoggerFactory.getLogger(OrderSagaCoordinator.class);
